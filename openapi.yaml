@@ -1,0 +1,309 @@
+openapi: 3.0.3
+info:
+  title: Coupon Service API
+  version: 1.0.0
+  description: REST API for creating, fetching, and applying country-restricted coupons.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+paths:
+  /api/coupons:
+    post:
+      tags:
+        - Coupons
+      summary: Create a coupon
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCouponRequest'
+            example:
+              code: CODE2026
+              maxUsages: 3
+              country: PL
+      responses:
+        '201':
+          description: Coupon created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CouponView'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+              examples:
+                validationError:
+                  value:
+                    timestamp: '2026-03-09T10:15:30Z'
+                    status: 400
+                    error: Bad Request
+                    code: VALIDATION_ERROR
+                    message: 'country: country must be a 2-letter ISO code'
+        '409':
+          description: Coupon already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+              examples:
+                alreadyExists:
+                  value:
+                    timestamp: '2026-03-09T10:15:30Z'
+                    status: 409
+                    error: Conflict
+                    code: COUPON_ALREADY_EXISTS
+                    message: Coupon with code 'CODE2026' already exists
+  /api/coupons/{code}:
+    get:
+      tags:
+        - Coupons
+      summary: Get coupon details by code
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+          example: CODE2026
+      responses:
+        '200':
+          description: Coupon found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CouponView'
+        '404':
+          description: Coupon not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    timestamp: '2026-03-09T10:15:30Z'
+                    status: 404
+                    error: Not Found
+                    code: COUPON_NOT_FOUND
+                    message: Coupon with code 'CODE2026' was not found
+  /api/coupons/{code}/apply:
+    post:
+      tags:
+        - Coupons
+      summary: Apply a coupon for a user
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+          example: CODE2026
+        - name: X-Forwarded-For
+          in: header
+          required: false
+          schema:
+            type: string
+          example: 83.24.12.1
+          description: Optional original client IP header.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyCouponRequest'
+            example:
+              userId: user-1
+      responses:
+        '200':
+          description: Coupon applied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CouponRedemptionView'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '403':
+          description: Coupon country does not match resolved country
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+              examples:
+                countryMismatch:
+                  value:
+                    timestamp: '2026-03-09T10:15:30Z'
+                    status: 403
+                    error: Forbidden
+                    code: COUPON_COUNTRY_MISMATCH
+                    message: Coupon is restricted to DE but request was resolved to PL
+        '404':
+          description: Coupon not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '409':
+          description: Coupon already redeemed by user or usage limit reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+              examples:
+                alreadyRedeemed:
+                  value:
+                    timestamp: '2026-03-09T10:15:30Z'
+                    status: 409
+                    error: Conflict
+                    code: COUPON_ALREADY_REDEEMED_BY_USER
+                    message: User 'user-1' has already redeemed coupon 'CODE2026'
+                usageLimitReached:
+                  value:
+                    timestamp: '2026-03-09T10:15:30Z'
+                    status: 409
+                    error: Conflict
+                    code: COUPON_USAGE_LIMIT_REACHED
+                    message: Coupon 'CODE2026' reached its maximum usage limit
+        '502':
+          description: Country resolution failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+              examples:
+                countryResolutionFailed:
+                  value:
+                    timestamp: '2026-03-09T10:15:30Z'
+                    status: 502
+                    error: Bad Gateway
+                    code: COUNTRY_RESOLUTION_FAILED
+                    message: Could not resolve country for IP '83.24.12.1'
+components:
+  schemas:
+    CreateCouponRequest:
+      type: object
+      required:
+        - code
+        - maxUsages
+        - country
+      properties:
+        code:
+          type: string
+          example: CODE2026
+        maxUsages:
+          type: integer
+          format: int32
+          minimum: 1
+          example: 3
+        country:
+          type: string
+          pattern: ^[A-Za-z]{2}$
+          example: PL
+    ApplyCouponRequest:
+      type: object
+      required:
+        - userId
+      properties:
+        userId:
+          type: string
+          example: user-1
+    CouponView:
+      type: object
+      required:
+        - code
+        - createdAt
+        - maxUsages
+        - currentUsages
+        - country
+      properties:
+        code:
+          type: string
+          example: CODE2026
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-03-09T10:15:30Z'
+        maxUsages:
+          type: integer
+          format: int32
+          example: 3
+        currentUsages:
+          type: integer
+          format: int32
+          example: 1
+        country:
+          $ref: '#/components/schemas/CountryCode'
+    CouponRedemptionView:
+      type: object
+      required:
+        - code
+        - userId
+        - clientIp
+        - resolvedCountry
+        - usedAt
+        - remainingUsages
+      properties:
+        code:
+          type: string
+          example: CODE2026
+        userId:
+          type: string
+          example: user-1
+        clientIp:
+          type: string
+          example: 83.24.12.1
+        resolvedCountry:
+          $ref: '#/components/schemas/CountryCode'
+        usedAt:
+          type: string
+          format: date-time
+          example: '2026-03-09T10:15:30Z'
+        remainingUsages:
+          type: integer
+          format: int32
+          example: 2
+    ApiErrorResponse:
+      type: object
+      required:
+        - timestamp
+        - status
+        - error
+        - code
+        - message
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          example: '2026-03-09T10:15:30Z'
+        status:
+          type: integer
+          format: int32
+          example: 409
+        error:
+          type: string
+          example: Conflict
+        code:
+          type: string
+          example: COUPON_ALREADY_REDEEMED_BY_USER
+        message:
+          type: string
+          example: User 'user-1' has already redeemed coupon 'CODE2026'
+    CountryCode:
+      type: string
+      enum:
+        - PL
+        - DE
+        - FR
+        - ES
+        - IT
+        - GB
+        - US
+        - CA
+
